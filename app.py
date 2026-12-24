@@ -8,7 +8,7 @@ from pathlib import Path
 import streamlit as st
 from faster_whisper import WhisperModel
 
-from assess import assess, feedback
+from assess import PAUSE, assess
 from phonemes import check_sounds
 
 HISTORY = Path(__file__).with_name("history.json")
@@ -83,6 +83,39 @@ def allow_names(r, names):
         r["wcpm"] = round(r["wcpm"] * after / before)
 
 
+def fluency(spoken, passage):
+    """Where the long pauses were, and which words were repeated."""
+    said = [s for s in spoken if plain(s["word"])]
+    text = [plain(w) for w in passage.split()]
+    doubled = {a for a, b in zip(text, text[1:]) if a == b}
+    pauses, repeats = [], []
+    for a, b in zip(said, said[1:]):
+        gap = b["start"] - a["end"]
+        if gap >= PAUSE:
+            pauses.append(f"{gap:.1f} s between '{plain(a['word'])}' and '{plain(b['word'])}'")
+        if plain(a["word"]) == plain(b["word"]) and plain(a["word"]) not in doubled:
+            repeats.append(plain(a["word"]))
+    return pauses, repeats
+
+
+def report(r, pauses, repeats):
+    """One finding and one practice tip for each skill."""
+    def words(*statuses):
+        return ", ".join(plain(w["word"]) for w in r["words"] if w["status"] in statuses)
+
+    missed, unclear = words("wrong", "skipped"), words("unclear")
+    return {
+        "Accuracy": f"Missed or changed: {missed}. Read these slowly, then in the sentence."
+                    if missed else "No words were missed or changed. Try a harder passage.",
+        "Speed": f"{r['wcpm']} correct words per minute. Read the same passage again and compare.",
+        "Pronunciation": f"Check these words: {unclear}. Listen to a teacher and repeat."
+                         if unclear else "No words were flagged. Keep speaking clearly.",
+        "Fluency": f"Long pauses: {len(pauses)}. Repeated words: {len(repeats)}. "
+                   + ("Practise reading in short phrases." if pauses or repeats
+                      else "The reading was smooth."),
+    }
+
+
 st.title("Reading assessment")
 check_tab, history_tab = st.tabs(["Check reading", "Past results"])
 
@@ -103,8 +136,12 @@ with check_tab:
     upload = st.file_uploader("Or upload a recording", type=["wav", "mp3", "m4a"])
     source = audio or upload
 
+    consent = st.checkbox("Consent has been obtained to record and check this student")
+
     if st.button("Check my reading", type="primary"):
-        if not name.strip() or not passage.strip() or not source:
+        if not consent:
+            st.error("Tick the consent box before checking.")
+        elif not name.strip() or not passage.strip() or not source:
             st.error("Enter the student name, a passage and a recording.")
         else:
             with st.spinner("Listening..."):
@@ -135,16 +172,24 @@ with check_tab:
                 if scores:
                     st.subheader("Pronunciation by word")
                     st.dataframe(scores, hide_index=True)
-                tips = feedback(r)
+                pauses, repeats = fluency(spoken, passage)
                 st.subheader("Feedback")
-                for tip in tips:
-                    st.write("- " + tip)
+                sections = report(r, pauses, repeats)
+                for skill, text in sections.items():
+                    st.markdown(f"**{skill}**")
+                    st.write(text)
+                    if skill == "Fluency":
+                        for p in pauses:
+                            st.write("- Pause of " + p)
+                        if repeats:
+                            st.write("Repeated: " + ", ".join(repeats))
 
                 save_result({
                     "Date and time": datetime.now(IST).strftime("%d-%m-%Y %H:%M"),
                     "Student": name.strip(), "Class": level,
                     "Accuracy %": r["accuracy"], "Words per minute": r["wcpm"],
-                    "Long pauses": r["pauses"], "Feedback": " ".join(tips),
+                    "Long pauses": r["pauses"], "Repeated words": len(repeats),
+                    "Feedback": " ".join(sections.values()),
                     "Passage": passage,
                 })
 
