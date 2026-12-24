@@ -63,7 +63,7 @@ def load_history():
 
 def save_result(entry):
     """Keeps only the newest results; older ones are dropped."""
-    HISTORY.write_text(json.dumps((load_history() + [entry])[-KEEP:]), encoding="utf-8")
+    HISTORY.write_text(json.dumps((load_history() + [entry])[-KEEP:], default=lambda x: x.item()), encoding="utf-8")
 
 
 def plain(word):
