@@ -1,7 +1,0 @@
-streamlit>=1.40
-faster-whisper>=1.0
-av<19
-torch
-transformers
-huggingface_hub
-cmudict
