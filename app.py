@@ -41,16 +41,18 @@ upload = st.file_uploader("Or upload a recording", type=["wav", "mp3", "m4a"])
 source = audio or upload
 
 if source and passage.strip() and st.button("Check my reading", type="primary"):
-    for w in r["words"]:
-        if w["word"].strip(".,!?").lower() in [n.strip().lower() for n in names.split(",")] and w["status"] == "wrong":
-            w["status"] = "correct"
-            r["accuracy"] = round(min(100, r["accuracy"] + 100 / len(r["words"])), 1)
+
     with st.spinner("Listening..."):
         spoken = transcribe(source.getvalue())
     if not spoken:
         st.error("No speech was heard. Record again, closer to the microphone.")
         st.stop()
     r = assess(passage, spoken)
+    allowed = [n.strip().lower() for n in names.split(",")]
+    for w in r["words"]:
+        if w["word"].strip(".,!?").lower() in allowed and w["status"] == "wrong":
+            w["status"] = "correct"
+            r["accuracy"] = round(min(100, r["accuracy"] + 100 / len(r["words"])), 1)
     with st.spinner("Checking pronunciation..."):
         check_sounds(source.getvalue(), r["words"])
     a, b, c = st.columns(3)
