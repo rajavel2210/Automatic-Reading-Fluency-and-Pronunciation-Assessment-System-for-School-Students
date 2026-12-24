@@ -1,10 +1,13 @@
+import hmac
 import html
 import io
 import json
 import re
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pandas as pd
 import streamlit as st
 from faster_whisper import WhisperModel
 
@@ -116,8 +119,52 @@ def report(r, pauses, repeats):
     }
 
 
+def teacher_password():
+    try:
+        return str(st.secrets["teacher_password"])
+    except (KeyError, FileNotFoundError):
+        return ""
+
+
+def missed_words(records):
+    count = Counter(w for r in records for w in r.get("Missed words", []))
+    return [{"Word": w, "Times missed": n} for w, n in count.most_common(10)]
+
+
+def dashboard(records):
+    data = pd.DataFrame(records)
+    measures = ["Accuracy %", "Words per minute", "Long pauses"]
+
+    st.subheader("Student progress")
+    student = st.selectbox("Student", sorted(data["Student"].unique()))
+    own = data[data["Student"] == student].reset_index(drop=True)
+    own.index = own.index + 1
+    for measure in measures[:2]:
+        st.write(f"{measure} by attempt")
+        st.line_chart(own[measure])
+    if len(own) < 2:
+        st.caption("A trend needs at least two attempts by the same student.")
+
+    st.subheader("Class averages")
+    st.dataframe(data.groupby("Class")[measures].mean().round(1))
+
+    st.subheader("Most missed words")
+    words = missed_words(records)
+    if words:
+        st.dataframe(words, hide_index=True)
+    else:
+        st.write("No missed words recorded.")
+
+    st.subheader("Past results")
+    table = data.drop(columns=["Missed words"], errors="ignore").iloc[::-1]
+    st.dataframe(table, hide_index=True)
+    st.download_button("Download results", table.to_csv(index=False).encode("utf-8-sig"),
+                       "reading_results.csv", "text/csv")
+    st.caption(f"Based on the newest {KEEP} results. Older ones are deleted automatically.")
+
+
 st.title("Reading assessment")
-check_tab, history_tab = st.tabs(["Check reading", "Past results"])
+check_tab, teacher_tab = st.tabs(["Check reading", "Teacher dashboard"])
 
 with check_tab:
     name = st.text_input("Student name")
@@ -191,12 +238,21 @@ with check_tab:
                     "Long pauses": r["pauses"], "Repeated words": len(repeats),
                     "Feedback": " ".join(sections.values()),
                     "Passage": passage,
+                    "Missed words": [plain(w["word"]) for w in r["words"]
+                                     if w["status"] in ("wrong", "skipped")],
                 })
 
-with history_tab:
-    past = load_history()
-    if past:
-        st.dataframe(past[::-1], hide_index=True)
-        st.caption(f"The newest {KEEP} results are kept. Older ones are deleted automatically.")
+with teacher_tab:
+    secret = teacher_password()
+    if not secret:
+        st.warning("Set teacher_password in the app secrets to open the dashboard.")
     else:
-        st.info("No results yet. Check a reading to see it here.")
+        typed = st.text_input("Teacher password", type="password")
+        if typed and hmac.compare_digest(typed.encode(), secret.encode()):
+            past = load_history()
+            if past:
+                dashboard(past)
+            else:
+                st.info("No results yet. Check a reading first.")
+        elif typed:
+            st.error("Wrong password.")
