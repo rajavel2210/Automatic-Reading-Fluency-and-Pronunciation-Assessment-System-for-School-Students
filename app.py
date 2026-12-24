@@ -177,7 +177,6 @@ with check_tab:
     else:
         passage = ready[options.index(choice)]
         st.markdown(f"### {passage}")
-    names = st.text_input("Names in the passage (separate with commas)")
 
     audio = st.audio_input("Record yourself reading the passage")
     upload = st.file_uploader("Or upload a recording", type=["wav", "mp3", "m4a"])
@@ -199,7 +198,6 @@ with check_tab:
                 r = assess(passage, spoken)
                 with st.spinner("Checking pronunciation..."):
                     check_sounds(source.getvalue(), r["words"])
-                allow_names(r, names)
                 a, b, c = st.columns(3)
                 a.metric("Accuracy", f"{r['accuracy']}%")
                 b.metric("Correct words per minute", r["wcpm"])
